@@ -4,12 +4,21 @@ A lightweight, Google Keep-style queue of future learning topics and prompts for
 
 When you're deep in a lesson and notice a tangent you want to explore later (*"where do imaginary numbers come from?"*, *"Fourier series from first principles"*), park it here instead of derailing your current session.
 
+<p align="center">
+  <img src="docs/images/topics-board.png" alt="Topics board showing the quick-add composer, Brain dump button, status tabs, tag filter chips, and topic cards" width="760">
+</p>
+
 ## Features
 
 - **Keep-style cards**: Uniform height-constrained card grid with quick-capture composer, `#tag` filter chips, search, and `To learn` / `Started` / `All` tabs. Click any card to view or edit the full prompt.
 - **One-click session queue**: Click **Start session** on a card to queue its prompt for your next **brand-new** Teach session (and copy it to clipboard as a backup). Once you send your first message and it's accepted, the card is automatically ticked off and linked back with an **Open session** button.
   - Existing lessons are never hijacked: the submission interceptor only attaches when a session has no prior user messages.
 - **Voice Brain dump**: Click **Brain dump**, dictate a ramble using LearnHarness's native dictation (with a live centered, low-pass smoothed waveform meter), and extract **multiple** well-scoped topic cards using your configured **Cheap** model via a managed LearnHarness plugin worker (`ctx.workers`). Review and uncheck anything you don't want before clicking **Add**.
+
+<p align="center">
+  <img src="docs/images/brain-dump.png" alt="Brain dump dialog with the Dictate button, configured model indicator, ramble textarea, and Extract button" width="520">
+</p>
+
 - **Optional tutor tool (`save_topic`)**: Lets your tutor drop tangents directly onto your board when you ask to park something for later. Toggleable in **Settings → Topics**.
 - **Zero-build, local-first**: Plain JavaScript/CSS with no runtime dependencies. Data is stored in `plugins/topic-queue/data/topics.json` (automatically backed up if you use a Git sync plugin).
 
