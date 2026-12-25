@@ -13,10 +13,17 @@ When you're deep in a lesson and notice a tangent you want to explore later (*"w
 - **Keep-style cards**: Uniform height-constrained card grid with quick-capture composer, `#tag` filter chips, search, and `To learn` / `Started` / `All` tabs. Click any card to view or edit the full prompt.
 - **One-click session queue**: Click **Start session** on a card to queue its prompt for your next **brand-new** Teach session (and copy it to clipboard as a backup). Once you send your first message and it's accepted, the card is automatically ticked off and linked back with an **Open session** button.
   - Existing lessons are never hijacked: the submission interceptor only attaches when a session has no prior user messages.
+
+<p align="center">
+  <img src="docs/images/queued-banner.png" alt="Topics board showing the Next session queued banner and highlighted card" width="700">
+</p>
+
 - **Voice Brain dump**: Click **Brain dump**, dictate a ramble using LearnHarness's native dictation (with a live centered, low-pass smoothed waveform meter), and extract **multiple** well-scoped topic cards using your configured **Cheap** model via a managed LearnHarness plugin worker (`ctx.workers`). Review and uncheck anything you don't want before clicking **Add**.
 
 <p align="center">
-  <img src="docs/images/brain-dump.png" alt="Brain dump dialog with the Dictate button, configured model indicator, ramble textarea, and Extract button" width="520">
+  <img src="docs/images/brain-dump-recording.png" alt="Brain dump dialog recording with the centered live audio waveform" width="440" />
+  &nbsp;&nbsp;
+  <img src="docs/images/brain-dump-preview.png" alt="Brain dump extracted topics checklist preview with checkboxes and Add button" width="380" />
 </p>
 
 - **Optional tutor tool (`save_topic`)**: Lets your tutor drop tangents directly onto your board when you ask to park something for later. Toggleable in **Settings → Topics**.
