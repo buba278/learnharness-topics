@@ -38,7 +38,7 @@ export function activate(context) {
 		if (!next) return;
 		cachedState = {
 			topics: Array.isArray(next.topics) ? next.topics : [],
-			armedId: typeof next.armedId === "string" ? next.armedId : null,
+			armedId: null,
 			settings: {
 				allowTutorSuggestions:
 					next.settings && typeof next.settings.allowTutorSuggestions === "boolean"
@@ -46,7 +46,6 @@ export function activate(context) {
 						: true,
 			},
 		};
-		context.refreshSubmissions();
 		if (settingsWidget) {
 			settingsWidget.update({
 				rows: buildSettingsRows(cachedState.settings),
@@ -84,51 +83,6 @@ export function activate(context) {
 			},
 		];
 	}
-
-	// Automatically prepend an armed topic prompt to the first message of a new session.
-	context.registerSubmissionInterceptor({
-		id: "topic-queue-prompt",
-		hasPendingInput: (target) => target.type === "text" && getArmedTopic() !== null,
-		intercept: async (input, subCtx) => {
-			if (input.type !== "text") return null;
-			const armed = getArmedTopic();
-			if (!armed) return null;
-			// Only attach to the first user message of a session so existing lessons are never hijacked.
-			const hasPriorUserMessage = subCtx.messages.some((m) => m.role === "user");
-			if (hasPriorUserMessage) return null;
-
-			const prompt = formatPrompt(armed);
-			if (!prompt) return null;
-
-			const userText = (input.content.text || "").trim();
-			const combined =
-				!userText || userText.toLowerCase() === "go" || userText.toLowerCase() === "start"
-					? prompt
-					: `${prompt}\n\n${userText}`;
-
-			const armedId = armed.id;
-			const sessionId = subCtx.sessionId;
-			subCtx.onAccepted(async () => {
-				try {
-					const res = await context.call("markStarted", {
-						id: armedId,
-						sessionId,
-					});
-					setState(res.state);
-				} catch {
-					// State will resync on next view load or notification.
-				}
-			});
-
-			return {
-				...input,
-				content: {
-					...input.content,
-					text: combined,
-				},
-			};
-		},
-	});
 
 	const unsubscribeNotify = context.onNotification((event) => {
 		if (event.topic === "changed") {
@@ -633,10 +587,6 @@ export function activate(context) {
 		mount(container, signal) {
 			const root = el("div", "tq-root");
 
-			// Armed banner (shown when a card is queued for the next new session)
-			const armedBanner = el("div", "tq-armed-banner");
-			armedBanner.hidden = true;
-
 			// Google Keep-style quick composer
 			const composer = el("form", "tq-composer");
 			let expanded = false;
@@ -727,7 +677,7 @@ export function activate(context) {
 			);
 
 			// Filter bar
-			let filterStatus = "open"; // "open" | "started" | "all"
+			let filterStatus = "open"; // "open" | "in_progress" | "all"
 			let filterTag = "";
 			let searchQuery = "";
 
@@ -736,7 +686,7 @@ export function activate(context) {
 			const tabButtons = new Map();
 			for (const [key, label] of [
 				["open", "To learn"],
-				["started", "Started"],
+				["in_progress", "In progress"],
 				["all", "All"],
 			]) {
 				const btn = el("button", "tq-tab", label);
@@ -782,7 +732,51 @@ export function activate(context) {
 				statusMsg.hidden = false;
 				statusTimer = setTimeout(() => {
 					statusMsg.hidden = true;
-				}, 3500);
+				}, 2500);
+			}
+
+			// Floating Undo toast shown briefly after deleting a card
+			const toast = el("div", "tq-toast");
+			toast.hidden = true;
+			let toastTimer = null;
+			let lastDeleted = null;
+
+			function hideToast() {
+				if (toastTimer) {
+					clearTimeout(toastTimer);
+					toastTimer = null;
+				}
+				toast.hidden = true;
+				toast.replaceChildren();
+				lastDeleted = null;
+			}
+
+			function showUndoToast(deletedTopic) {
+				if (toastTimer) clearTimeout(toastTimer);
+				lastDeleted = deletedTopic;
+				toast.replaceChildren();
+				const label = (deletedTopic.title || formatPrompt(deletedTopic) || "Topic").slice(0, 32);
+				toast.append(el("span", "tq-toast-text", `Deleted "${label}"`));
+				const undoBtn = el("button", "tq-btn tq-btn-primary tq-btn-sm tq-toast-undo", "Undo");
+				undoBtn.type = "button";
+				undoBtn.addEventListener(
+					"click",
+					async () => {
+						const topicToRestore = lastDeleted;
+						hideToast();
+						if (!topicToRestore) return;
+						try {
+							const res = await context.call("restore", { topic: topicToRestore });
+							setState(res.state);
+						} catch (err) {
+							showStatus(err instanceof Error ? err.message : String(err));
+						}
+					},
+					{ signal },
+				);
+				toast.append(undoBtn);
+				toast.hidden = false;
+				toastTimer = setTimeout(hideToast, 6000);
 			}
 
 			const composerRow = el("div", "tq-composer-row");
@@ -793,60 +787,22 @@ export function activate(context) {
 			brainDumpBtn.addEventListener("click", () => openBrainDumpDialog(signal), { signal });
 			composerRow.append(brainDumpBtn);
 
-			root.append(armedBanner, composerRow, toolbar, tagRow, statusMsg, grid);
+			root.append(composerRow, toolbar, tagRow, statusMsg, grid, toast);
 			container.append(root);
 
-			function renderArmedBanner() {
-				const armed = getArmedTopic();
-				if (!armed) {
-					armedBanner.hidden = true;
-					armedBanner.replaceChildren();
-					return;
-				}
-				armedBanner.hidden = false;
-				armedBanner.replaceChildren();
-
-				const info = el("div", "tq-armed-info");
-				info.append(
-					el("span", "tq-armed-label", "Next session queued: "),
-					el("strong", "", armed.title || formatPrompt(armed).slice(0, 60)),
-				);
-				const hint = el(
-					"div",
-					"tq-armed-hint",
-					"Start a new Teach session on Home and send any message (or paste from clipboard) to begin.",
-				);
-				info.append(hint);
-
-				const btns = el("div", "tq-armed-btns");
-				const homeBtn = el("button", "tq-btn tq-btn-primary tq-btn-sm", "Go to Home");
-				homeBtn.type = "button";
-				homeBtn.addEventListener("click", () => context.app.openHome(), { signal });
-
-				const cancelBtn = el("button", "tq-btn tq-btn-ghost tq-btn-sm", "Cancel");
-				cancelBtn.type = "button";
-				cancelBtn.addEventListener(
-					"click",
-					async () => {
-						const res = await context.call("arm", { id: null });
-						setState(res.state);
-					},
-					{ signal },
-				);
-
-				btns.append(homeBtn, cancelBtn);
-				armedBanner.append(info, btns);
+			function getTopicStatus(topic) {
+				if (topic.status === "started") return "in_progress";
+				if (topic.status === "in_progress" || topic.status === "done") return topic.status;
+				return "open";
 			}
 
 			function render() {
-				renderArmedBanner();
-
-				const openCount = cachedState.topics.filter((t) => t.status !== "started").length;
-				const startedCount = cachedState.topics.filter((t) => t.status === "started").length;
+				const openCount = cachedState.topics.filter((t) => getTopicStatus(t) === "open").length;
+				const inProgressCount = cachedState.topics.filter((t) => getTopicStatus(t) === "in_progress").length;
 				const allCount = cachedState.topics.length;
 
 				tabButtons.get("open").textContent = `To learn (${openCount})`;
-				tabButtons.get("started").textContent = `Started (${startedCount})`;
+				tabButtons.get("in_progress").textContent = `In progress (${inProgressCount})`;
 				tabButtons.get("all").textContent = `All (${allCount})`;
 				for (const [key, btn] of tabButtons) {
 					btn.classList.toggle("is-active", filterStatus === key);
@@ -893,8 +849,8 @@ export function activate(context) {
 				}
 
 				const visible = cachedState.topics.filter((topic) => {
-					if (filterStatus === "open" && topic.status === "started") return false;
-					if (filterStatus === "started" && topic.status !== "started") return false;
+					const st = getTopicStatus(topic);
+					if (filterStatus !== "all" && st !== filterStatus) return false;
 					if (filterTag && topic.tag !== filterTag) return false;
 					if (searchQuery) {
 						const hay = `${topic.title || ""} ${topic.body || ""} ${topic.tag || ""}`.toLowerCase();
@@ -914,12 +870,13 @@ export function activate(context) {
 				}
 
 				for (const topic of visible) {
-					const isStarted = topic.status === "started";
-					const isArmed = cachedState.armedId === topic.id;
+					const st = getTopicStatus(topic);
+					const isInProgress = st === "in_progress";
+					const isDone = st === "done";
 
 					const card = el("article", "tq-card");
-					if (isStarted) card.classList.add("is-started");
-					if (isArmed) card.classList.add("is-armed");
+					if (isInProgress) card.classList.add("is-in-progress");
+					if (isDone) card.classList.add("is-done");
 
 					const cardContent = el("div", "tq-card-content");
 					cardContent.tabIndex = 0;
@@ -944,107 +901,143 @@ export function activate(context) {
 						cardContent.append(el("p", "tq-card-body", topic.body));
 					}
 
+					const footer = el("div", "tq-card-footer");
 					const meta = el("div", "tq-card-meta");
 					if (topic.tag) {
 						meta.append(el("span", "tq-tag", `#${topic.tag}`));
 					}
 					if (topic.source === "tutor") {
-						meta.append(el("span", "tq-badge", "Suggested"));
-					}
-					if (isArmed) {
-						meta.append(el("span", "tq-badge tq-badge-armed", "Queued"));
-					}
-					if (isStarted) {
-						meta.append(
-							el("span", "tq-time", `Started ${formatRelativeTime(topic.startedAt)}`),
-						);
-					}
-					if (meta.childElementCount > 0) {
-						cardContent.append(meta);
+						const bot = el("span", "tq-ai-icon");
+						bot.title = "Generated by AI";
+						bot.setAttribute("aria-label", "Generated by AI");
+						bot.innerHTML =
+							'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+							'<path d="M12 8V4H8"/>' +
+							'<rect width="16" height="12" x="4" y="8" rx="2"/>' +
+							'<path d="M2 14h2"/>' +
+							'<path d="M20 14h2"/>' +
+							'<path d="M15 13v2"/>' +
+							'<path d="M9 13v2"/>' +
+							"</svg>";
+						meta.append(bot);
 					}
 
 					const actions = el("div", "tq-card-actions");
 
-					if (!isStarted) {
-						const startBtn = el(
-							"button",
-							"tq-btn tq-btn-primary tq-btn-sm",
-							isArmed ? "Go to Home" : "Start session",
-						);
-						startBtn.type = "button";
-						startBtn.addEventListener(
-							"click",
-							async (ev) => {
-								ev.stopPropagation();
-								try {
-									const prompt = formatPrompt(topic);
-									if (navigator.clipboard?.writeText && prompt) {
-										navigator.clipboard.writeText(prompt).catch(() => {});
-									}
-									if (!isArmed) {
-										const res = await context.call("arm", { id: topic.id });
-										setState(res.state);
-									}
-									showStatus("Queued for your next session (also copied to clipboard).");
-									context.app.openHome();
-								} catch (err) {
-									showStatus(err instanceof Error ? err.message : String(err));
-								}
-							},
-							{ signal },
-						);
-						actions.append(startBtn);
-					} else if (topic.sessionId) {
-						const openBtn = el("button", "tq-btn tq-btn-outline tq-btn-sm", "Open session");
-						openBtn.type = "button";
-						openBtn.addEventListener(
-							"click",
-							(ev) => {
-								ev.stopPropagation();
-								context.app.openSession(topic.sessionId);
-							},
-							{ signal },
-						);
-						actions.append(openBtn);
-					}
+					const ICON_COPY =
+						'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+						'<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>' +
+						'<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>' +
+						"</svg>";
+					const ICON_CHECK =
+						'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+						'<path d="M20 6 9 17l-5-5"/>' +
+						"</svg>";
+					const ICON_PROGRESS =
+						'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+						'<circle cx="12" cy="12" r="10"/>' +
+						'<polyline points="12 6 12 12 16 14"/>' +
+						"</svg>";
+					const ICON_DONE =
+						'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+						'<circle cx="12" cy="12" r="10"/>' +
+						'<path d="m9 12 2 2 4-4"/>' +
+						"</svg>";
+					const ICON_REOPEN =
+						'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+						'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>' +
+						'<path d="M3 3v5h5"/>' +
+						"</svg>";
+					const ICON_TRASH =
+						'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+						'<path d="M3 6h18"/>' +
+						'<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>' +
+						'<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>' +
+						"</svg>";
 
-					const spacer = el("span", "tq-spacer");
-					actions.append(spacer);
-
-					const toggleBtn = el(
-						"button",
-						"tq-icon-btn",
-						isStarted ? "↩" : "✓",
-					);
-					toggleBtn.type = "button";
-					toggleBtn.title = isStarted ? "Move back to To learn" : "Mark as started";
-					toggleBtn.setAttribute("aria-label", toggleBtn.title);
-					toggleBtn.addEventListener(
+					// 1. Copy icon
+					const copyBtn = el("button", "tq-icon-btn");
+					copyBtn.type = "button";
+					copyBtn.title = "Copy prompt";
+					copyBtn.setAttribute("aria-label", "Copy prompt");
+					copyBtn.innerHTML = ICON_COPY;
+					copyBtn.addEventListener(
 						"click",
 						async (ev) => {
 							ev.stopPropagation();
-							const res = await context.call("toggleDone", { id: topic.id });
+							const prompt = formatPrompt(topic);
+							try {
+								await navigator.clipboard.writeText(prompt);
+								copyBtn.innerHTML = ICON_CHECK;
+								copyBtn.classList.add("is-active");
+								setTimeout(() => {
+									copyBtn.innerHTML = ICON_COPY;
+									copyBtn.classList.remove("is-active");
+								}, 1200);
+							} catch {
+								showStatus("Clipboard unavailable.");
+							}
+						},
+						{ signal },
+					);
+
+					// 2. In progress icon
+					const progressBtn = el(
+						"button",
+						isInProgress ? "tq-icon-btn is-active" : "tq-icon-btn",
+					);
+					progressBtn.type = "button";
+					progressBtn.title = isInProgress ? "Move to To learn" : "Mark in progress";
+					progressBtn.setAttribute("aria-label", progressBtn.title);
+					progressBtn.innerHTML = ICON_PROGRESS;
+					progressBtn.addEventListener(
+						"click",
+						async (ev) => {
+							ev.stopPropagation();
+							const next = isInProgress ? "open" : "in_progress";
+							const res = await context.call("setStatus", { id: topic.id, status: next });
 							setState(res.state);
 						},
 						{ signal },
 					);
 
-					const deleteBtn = el("button", "tq-icon-btn tq-icon-btn-danger", "✕");
+					// 3. Done / Reopen icon
+					const doneBtn = el("button", isDone ? "tq-icon-btn is-active" : "tq-icon-btn");
+					doneBtn.type = "button";
+					doneBtn.title = isDone ? "Reopen" : "Mark done";
+					doneBtn.setAttribute("aria-label", doneBtn.title);
+					doneBtn.innerHTML = isDone ? ICON_REOPEN : ICON_DONE;
+					doneBtn.addEventListener(
+						"click",
+						async (ev) => {
+							ev.stopPropagation();
+							const next = isDone ? "open" : "done";
+							const res = await context.call("setStatus", { id: topic.id, status: next });
+							setState(res.state);
+						},
+						{ signal },
+					);
+
+					// 4. Delete icon
+					const deleteBtn = el("button", "tq-icon-btn tq-icon-btn-danger");
 					deleteBtn.type = "button";
-					deleteBtn.title = "Delete topic";
-					deleteBtn.setAttribute("aria-label", "Delete topic");
+					deleteBtn.title = "Delete";
+					deleteBtn.setAttribute("aria-label", "Delete");
+					deleteBtn.innerHTML = ICON_TRASH;
 					deleteBtn.addEventListener(
 						"click",
 						async (ev) => {
 							ev.stopPropagation();
 							const res = await context.call("delete", { id: topic.id });
 							setState(res.state);
+							if (res.deleted) showUndoToast(res.deleted);
 						},
 						{ signal },
 					);
 
-					actions.append(toggleBtn, deleteBtn);
-					card.append(cardContent, actions);
+					actions.append(copyBtn, progressBtn, deleteBtn);
+					footer.append(meta, actions);
+					card.append(cardContent, footer);
 					grid.append(card);
 				}
 			}
@@ -1057,6 +1050,7 @@ export function activate(context) {
 
 			return () => {
 				if (statusTimer) clearTimeout(statusTimer);
+				if (toastTimer) clearTimeout(toastTimer);
 				listeners.delete(render);
 				container.replaceChildren();
 			};

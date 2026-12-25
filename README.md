@@ -10,14 +10,8 @@ When you're deep in a lesson and notice a tangent you want to explore later (*"w
 
 ## Features
 
-- **Keep-style cards**: Uniform height-constrained card grid with quick-capture composer, `#tag` filter chips, search, and `To learn` / `Started` / `All` tabs. Click any card to view or edit the full prompt.
-- **One-click session queue**: Click **Start session** on a card to queue its prompt for your next **brand-new** Teach session (and copy it to clipboard as a backup). Once you send your first message and it's accepted, the card is automatically ticked off and linked back with an **Open session** button.
-  - Existing lessons are never hijacked: the submission interceptor only attaches when a session has no prior user messages.
-
-<p align="center">
-  <img src="docs/images/queued-banner.png" alt="Topics board showing the Next session queued banner and highlighted card" width="700">
-</p>
-
+- **Keep-style cards**: Uniform height-constrained card grid with quick-capture composer, `#tag` filter chips, search, and `To learn` / `In progress` / `All` tabs. Click any card to view or edit the full prompt.
+- **Minimal icon footer**: `#tag` and a tiny robot icon (for AI-generated cards) on the left; **Copy**, **In progress**, and **Delete** icons grouped on the right. Deleting shows a 6-second **Undo** toast so accidental clicks are painless.
 - **Voice Brain dump**: Click **Brain dump**, dictate a ramble using LearnHarness's native dictation (with a live centered, low-pass smoothed waveform meter), and extract **multiple** well-scoped topic cards using your configured **Cheap** model via a managed LearnHarness plugin worker (`ctx.workers`). Review and uncheck anything you don't want before clicking **Add**.
 
 <p align="center">
@@ -37,7 +31,7 @@ When you're deep in a lesson and notice a tangent you want to explore later (*"w
 
 ## Install
 
-1. Download `topic-queue-0.1.0.zip` from the [Releases](https://github.com/buba278/learnharness-topics/releases) page.
+1. Download `topic-queue-0.2.0.zip` from the [Releases](https://github.com/buba278/learnharness-topics/releases) page.
 2. Find your plugins folder in **Settings → Community plugins**.
 3. Extract the ZIP into `<plugins folder>/topic-queue/dist/` so that `<plugins folder>/topic-queue/dist/manifest.json` exists.
 4. Click **Refresh plugins** in **Settings → Community plugins**, then enable **Topics**.

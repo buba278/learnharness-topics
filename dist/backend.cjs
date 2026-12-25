@@ -32,6 +32,13 @@ function makeId() {
 	return `topic_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
 }
 
+const VALID_STATUSES = new Set(["open", "in_progress", "done"]);
+
+function normalizeStatus(value) {
+	if (value === "started") return "in_progress";
+	return VALID_STATUSES.has(value) ? value : "open";
+}
+
 function loadState(filePath) {
 	try {
 		const raw = fs.readFileSync(filePath, "utf8");
@@ -41,12 +48,10 @@ function loadState(filePath) {
 			throw new Error(`Unsupported topics.json schema version ${parsed.version}`);
 		}
 		const topics = Array.isArray(parsed.topics)
-			? parsed.topics.filter((t) => t && typeof t === "object" && typeof t.id === "string")
+			? parsed.topics
+					.filter((t) => t && typeof t === "object" && typeof t.id === "string")
+					.map((t) => ({ ...t, status: normalizeStatus(t.status) }))
 			: [];
-		const armedId =
-			typeof parsed.armedId === "string" && topics.some((t) => t.id === parsed.armedId)
-				? parsed.armedId
-				: null;
 		const allowTutorSuggestions =
 			parsed.settings && typeof parsed.settings.allowTutorSuggestions === "boolean"
 				? parsed.settings.allowTutorSuggestions
@@ -54,7 +59,7 @@ function loadState(filePath) {
 		return {
 			version: SCHEMA_VERSION,
 			topics,
-			armedId,
+			armedId: null,
 			settings: { allowTutorSuggestions },
 		};
 	} catch (error) {
@@ -341,17 +346,35 @@ exports.activate = (ctx) => {
 		return { topic, state: snapshot() };
 	});
 
+	ctx.handle("setStatus", (input) => {
+		const data = requireObject(input);
+		const topic = findTopic(data.id);
+		const nextStatus = normalizeStatus(data.status);
+		const now = Date.now();
+		topic.status = nextStatus;
+		topic.updatedAt = now;
+		if (nextStatus === "done") {
+			topic.completedAt = now;
+		} else {
+			topic.completedAt = null;
+		}
+		if (nextStatus === "in_progress" && !topic.startedAt) {
+			topic.startedAt = now;
+		}
+		persistAndNotify();
+		return { topic, state: snapshot() };
+	});
+
 	ctx.handle("toggleDone", (input) => {
 		const data = requireObject(input);
 		const topic = findTopic(data.id);
 		const now = Date.now();
-		if (topic.status === "started") {
+		if (topic.status === "done") {
 			topic.status = "open";
-			topic.startedAt = null;
+			topic.completedAt = null;
 		} else {
-			topic.status = "started";
-			topic.startedAt = now;
-			if (state.armedId === topic.id) state.armedId = null;
+			topic.status = "done";
+			topic.completedAt = now;
 		}
 		topic.updatedAt = now;
 		persistAndNotify();
@@ -363,9 +386,25 @@ exports.activate = (ctx) => {
 		const id = typeof data.id === "string" ? data.id : "";
 		const idx = state.topics.findIndex((t) => t.id === id);
 		if (idx === -1) throw new Error("Topic not found.");
-		state.topics.splice(idx, 1);
+		const [removed] = state.topics.splice(idx, 1);
 		if (state.armedId === id) state.armedId = null;
 		persistAndNotify();
+		return { deleted: removed, state: snapshot() };
+	});
+
+	ctx.handle("restore", (input) => {
+		const data = requireObject(input);
+		const topic = data.topic;
+		if (!topic || typeof topic !== "object" || typeof topic.id !== "string") {
+			throw new Error("Invalid topic to restore.");
+		}
+		if (!state.topics.some((t) => t.id === topic.id)) {
+			state.topics.unshift({
+				...topic,
+				status: normalizeStatus(topic.status),
+			});
+			persistAndNotify();
+		}
 		return { state: snapshot() };
 	});
 
