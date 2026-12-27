@@ -34,7 +34,7 @@ When you're deep in a lesson and notice a tangent you want to explore later (*"w
 
 ## Install
 
-1. Download `topic-queue-0.3.0.zip` from the [Releases](https://github.com/buba278/learnharness-topics/releases) page.
+1. Download `topic-queue-0.3.1.zip` from the [Releases](https://github.com/buba278/learnharness-topics/releases) page.
 2. Find your plugins folder in **Settings → Community plugins**.
 3. Extract the ZIP into `<plugins folder>/topic-queue/dist/` so that `<plugins folder>/topic-queue/dist/manifest.json` exists.
 4. Click **Refresh plugins** in **Settings → Community plugins**, then enable **Topics**.
