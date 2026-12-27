@@ -269,8 +269,8 @@
 
 .tq-tag-btn.is-active {
 	color: var(--foreground);
-	border-color: var(--primary, #60a5fa);
-	background: color-mix(in srgb, var(--primary, #60a5fa) 12%, transparent);
+	border-color: var(--muted-foreground);
+	background: var(--card, var(--accent));
 }
 
 .tq-ai-icon {
@@ -305,7 +305,7 @@
 	border-radius: 0.65rem;
 	background: var(--popover, var(--card, var(--background)));
 	color: var(--foreground);
-	box-shadow: 0 8px 28px color-mix(in srgb, var(--foreground) 18%, transparent);
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 	font-size: 0.84rem;
 	max-width: min(440px, 90vw);
 }
@@ -476,11 +476,12 @@
 .tq-warn {
 	font-size: 0.78rem;
 	line-height: 1.4;
-	color: var(--foreground);
+	color: var(--muted-foreground);
 	padding: 0.45rem 0.65rem;
-	border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--border));
+	border: 1px solid var(--border);
+	border-left: 2px solid var(--muted-foreground);
 	border-radius: 0.45rem;
-	background: color-mix(in srgb, #f59e0b 10%, var(--card, transparent));
+	background: var(--card, var(--background));
 }
 
 .tq-warn:empty {
